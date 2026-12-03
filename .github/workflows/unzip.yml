@@ -13,8 +13,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract xianyu-tracker-deploy.zip
+      - name: Extract xianyu-tracker-deploy.zip & Ensure Signing Key
         run: |
+          CHANGED=0
           if [ -f xianyu-tracker-deploy.zip ]; then
             mkdir -p _tmp_unzip
             unzip -o xianyu-tracker-deploy.zip -d _tmp_unzip
@@ -22,10 +23,22 @@ jobs:
             find _tmp_unzip -name ".DS_Store" -delete
             cp -a _tmp_unzip/. .
             rm -rf _tmp_unzip xianyu-tracker-deploy.zip
+            CHANGED=1
+          fi
+
+          if [ ! -f signing.jks ]; then
+            keytool -genkeypair -v -keystore signing.jks \
+              -storepass xianyu123 -alias xianyu -keypass xianyu123 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=XianyuTracker, O=Shiya"
+            CHANGED=1
+          fi
+
+          if [ "$CHANGED" -eq 1 ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A
-            git commit -m "Extract xianyu-tracker-deploy.zip" || true
+            git commit -m "Update app files / signing key" || true
             git push || true
           fi
 
@@ -37,13 +50,14 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Build XianyuTracker APK
+      - name: Build Signed XianyuTracker APK
         run: |
           rm -rf android
           mkdir -p android/app/src/main/java/com/shiya/xianyutracker
           mkdir -p android/app/src/main/assets
           mkdir -p android/app/src/main/res/mipmap-xxxhdpi
           cp index.html android/app/src/main/assets/index.html
+          cp signing.jks android/app/signing.jks
           if [ -f icon-512.png ]; then
             cp icon-512.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           fi
@@ -66,7 +80,7 @@ jobs:
           }
           GRADLE_ROOT
 
-          cat << 'GRADLE_APP' > android/app/build.gradle
+          cat << GRADLE_APP > android/app/build.gradle
           plugins { id 'com.android.application' }
           android {
             namespace 'com.shiya.xianyutracker'
@@ -75,11 +89,22 @@ jobs:
               applicationId "com.shiya.xianyutracker"
               minSdk 24
               targetSdk 34
-              versionCode 1
-              versionName "1.0"
+              versionCode ${{ github.run_number }}
+              versionName "1.0.${{ github.run_number }}"
+            }
+            signingConfigs {
+              release {
+                storeFile file("signing.jks")
+                storePassword "xianyu123"
+                keyAlias "xianyu"
+                keyPassword "xianyu123"
+              }
             }
             buildTypes {
-              release { minifyEnabled false }
+              release {
+                minifyEnabled false
+                signingConfig signingConfigs.release
+              }
             }
             compileOptions {
               sourceCompatibility JavaVersion.VERSION_17
@@ -233,9 +258,12 @@ jobs:
           }
           JAVA
 
-          cd android && gradle assembleDebug
+          cd android && gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../XianyuTracker.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Publish Direct APK Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: XianyuTracker-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: latest
+          name: Xianyu Tracker Latest
+          files: XianyuTracker.apk
