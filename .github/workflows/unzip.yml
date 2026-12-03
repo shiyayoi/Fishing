@@ -1,4 +1,4 @@
-name: Unzip Deploy Archive
+name: Unzip & Build APK
 on:
   push:
     branches: [main]
@@ -8,32 +8,234 @@ permissions:
   contents: write
 
 jobs:
-  unzip:
+  unzip-and-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Extract xianyu-tracker-deploy.zip
         run: |
-          if [ ! -f xianyu-tracker-deploy.zip ]; then
-            exit 0
-          fi
-          mkdir -p _tmp_unzip
-          unzip -o xianyu-tracker-deploy.zip -d _tmp_unzip
-          rm -rf _tmp_unzip/__MACOSX
-          find _tmp_unzip -name ".DS_Store" -delete
-          ITEMS=$(ls -A _tmp_unzip | wc -l)
-          FIRST=$(ls -A _tmp_unzip | head -n 1)
-          if [ "$ITEMS" -eq 1 ] && [ -d "_tmp_unzip/$FIRST" ]; then
-            cp -a "_tmp_unzip/$FIRST/." .
-          else
+          if [ -f xianyu-tracker-deploy.zip ]; then
+            mkdir -p _tmp_unzip
+            unzip -o xianyu-tracker-deploy.zip -d _tmp_unzip
+            rm -rf _tmp_unzip/__MACOSX
+            find _tmp_unzip -name ".DS_Store" -delete
             cp -a _tmp_unzip/. .
+            rm -rf _tmp_unzip xianyu-tracker-deploy.zip
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Extract xianyu-tracker-deploy.zip" || true
+            git push || true
           fi
-          if [ -d .github/workflows ]; then
-            find .github/workflows -type f ! -name "unzip.yml" -exec sh -c 'mkdir -p _extracted_workflows && mv "$1" _extracted_workflows/' _ {} \;
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build XianyuTracker APK
+        run: |
+          rm -rf android
+          mkdir -p android/app/src/main/java/com/shiya/xianyutracker
+          mkdir -p android/app/src/main/assets
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+          cp index.html android/app/src/main/assets/index.html
+          if [ -f icon-512.png ]; then
+            cp icon-512.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           fi
-          rm -rf _tmp_unzip xianyu-tracker-deploy.zip
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Extract xianyu-tracker-deploy.zip"
-          git push
+
+          cat << 'GRADLE_SET' > android/settings.gradle
+          pluginManagement {
+            repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "XianyuTracker"
+          include(":app")
+          GRADLE_SET
+
+          cat << 'GRADLE_ROOT' > android/build.gradle
+          plugins {
+            id 'com.android.application' version '8.5.2' apply false
+          }
+          GRADLE_ROOT
+
+          cat << 'GRADLE_APP' > android/app/build.gradle
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.shiya.xianyutracker'
+            compileSdk 34
+            defaultConfig {
+              applicationId "com.shiya.xianyutracker"
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName "1.0"
+            }
+            buildTypes {
+              release { minifyEnabled false }
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+          GRADLE_APP
+
+          cat << 'MANIFEST' > android/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application
+              android:label="Xianyu Tracker"
+              android:icon="@mipmap/ic_launcher"
+              android:usesCleartextTraffic="true">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:launchMode="singleTask"
+                android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+                <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="xianyutracker" android:host="import" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          MANIFEST
+
+          cat << 'JAVA' > android/app/src/main/java/com/shiya/xianyutracker/MainActivity.java
+          package com.shiya.xianyutracker;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.util.Base64;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import java.nio.charset.StandardCharsets;
+
+          public class MainActivity extends Activity {
+            private WebView webView;
+            private ValueCallback<Uri[]> fileCallback;
+            private String pendingImportJson = null;
+            private boolean pageReady = false;
+
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              webView = new WebView(this);
+              setContentView(webView);
+              WebSettings s = webView.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(true);
+              s.setAllowFileAccessFromFileURLs(true);
+              webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                  Uri uri = req.getUrl();
+                  if ("open-firefox".equals(uri.getScheme())) {
+                    String target = uri.getQueryParameter("target");
+                    if (target != null) openInFirefox(target);
+                    return true;
+                  }
+                  return false;
+                }
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                  pageReady = true;
+                  flushPendingImport();
+                }
+              });
+              webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                  if (fileCallback != null) fileCallback.onReceiveValue(null);
+                  fileCallback = cb;
+                  startActivityForResult(p.createIntent(), 1001);
+                  return true;
+                }
+              });
+              handleDeepLink(getIntent());
+              webView.loadUrl("file:///android_asset/index.html");
+            }
+
+            private void openInFirefox(String url) {
+              Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+              i.setPackage("org.mozilla.firefox");
+              try {
+                startActivity(i);
+              } catch (Exception e) {
+                i.setPackage(null);
+                startActivity(i);
+              }
+            }
+
+            @Override
+            protected void onNewIntent(Intent intent) {
+              super.onNewIntent(intent);
+              setIntent(intent);
+              handleDeepLink(intent);
+              flushPendingImport();
+            }
+
+            private void handleDeepLink(Intent intent) {
+              if (intent == null || intent.getData() == null) return;
+              Uri u = intent.getData();
+              if ("xianyutracker".equals(u.getScheme()) && "import".equals(u.getHost())) {
+                String b64 = u.getQueryParameter("data");
+                if (b64 != null) {
+                  try {
+                    byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
+                    pendingImportJson = new String(decoded, StandardCharsets.UTF_8);
+                  } catch (Exception ignored) {}
+                }
+              }
+            }
+
+            private void flushPendingImport() {
+              if (!pageReady || pendingImportJson == null) return;
+              String js = "window.importFromXianyu && window.importFromXianyu(" + pendingImportJson + ");";
+              pendingImportJson = null;
+              webView.post(() -> webView.evaluateJavascript(js, null));
+            }
+
+            @Override
+            protected void onActivityResult(int req, int res, Intent data) {
+              if (req == 1001 && fileCallback != null) {
+                fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                fileCallback = null;
+              }
+            }
+
+            @Override
+            public void onBackPressed() {
+              if (webView.canGoBack()) webView.goBack();
+              else super.onBackPressed();
+            }
+          }
+          JAVA
+
+          cd android && gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XianyuTracker-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
