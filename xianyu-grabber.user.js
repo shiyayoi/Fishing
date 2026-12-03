@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Xianyu Tracker Grabber (Left Edge Peek)
 // @namespace    https://github.com/shiyayoi/Fishing
-// @version      1.1
-// @description  Bigger collapsible left-edge button on Xianyu to grab order data and send it back to Xianyu Tracker APK
+// @version      1.2
+// @description  Grab all visible Xianyu orders in the purchase list and send them to Xianyu Tracker APK
 // @match        *://*.goofish.com/*
 // @match        *://goofish.com/*
 // @match        *://*.taobao.com/*
@@ -51,26 +51,50 @@
 
   function grabAndSend() {
     const items = [];
-    const cards = document.querySelectorAll('[class*="order"], [class*="item"], [class*="card"], li');
-    cards.forEach((el) => {
-      const txt = (el.innerText || '').trim();
-      if (txt.length < 4 || txt.length > 400) return;
-      const priceMatch = txt.match(/[¥￥]\s*(\d+(?:\.\d+)?)/);
-      if (!priceMatch) return;
-      const lines = txt.split('\n').map((s) => s.trim()).filter(Boolean);
-      const title = lines.find((l) => !/^[¥￥]/.test(l) && l.length > 3) || lines[0];
-      const img = el.querySelector('img');
-      const link = el.querySelector('a');
-      if (title && !items.some((x) => x.title === title)) {
-        items.push({
-          title: title.slice(0, 80),
-          price: Number(priceMatch[1]) || 0,
-          seller: 'Xianyu',
-          status: /已发货|待收货|已發貨|待收貨|Shipped/i.test(txt) ? 'Shipped' : 'Ordered',
-          cover: img ? img.src : '',
-          url: link ? link.href : location.href
-        });
+    const seen = new Set();
+    const skipLine = /^(¥|￥|\d+(\.\d+)?$|联系卖家|查看物流|确认收货|申请售后|删除订单|评价|再买一单|实付款|合计|交易成功|已发货|待发货|待收货|待付款|订单号)/;
+
+    // Find every product image in the purchase list and walk up to its individual order row
+    const imgs = Array.from(document.querySelectorAll('img')).filter((img) => {
+      const r = img.getBoundingClientRect();
+      return r.width >= 36 && r.height >= 36 && img.src && !/avatar|icon|logo/i.test(img.src);
+    });
+
+    imgs.forEach((img) => {
+      let row = img.parentElement;
+      for (let depth = 0; depth < 6 && row; depth++) {
+        const t = (row.innerText || '').trim();
+        const imgCount = row.querySelectorAll('img').length;
+        if (/[¥￥]\s*\d+/.test(t) && imgCount <= 4 && t.length <= 700) break;
+        row = row.parentElement;
       }
+      if (!row) return;
+      const txt = (row.innerText || '').trim();
+      const priceMatch = txt.match(/(?:实付款|實付款)?\s*[¥￥]\s*(\d+(?:\.\d+)?)/);
+      if (!priceMatch) return;
+
+      const lines = txt.split('\n').map((s) => s.trim()).filter((s) => s.length >= 2);
+      const candidates = lines.filter((l) => !skipLine.test(l) && l.length >= 3);
+      const title = (candidates.sort((a, b) => b.length - a.length)[0] || lines[0] || '').slice(0, 90);
+      if (!title) return;
+
+      const key = title + '|' + priceMatch[1] + '|' + img.src;
+      if (seen.has(key)) return;
+      seen.add(key);
+
+      const link = row.querySelector('a[href]');
+      let status = 'Ordered';
+      if (/交易成功|已完成|已签收|已簽收/i.test(txt)) status = 'In Warehouse';
+      else if (/已发货|待收货|已發貨|待收貨|运输中|運輸中/i.test(txt)) status = 'Shipped';
+
+      items.push({
+        title,
+        price: Number(priceMatch[1]) || 0,
+        seller: 'Xianyu',
+        status,
+        cover: img.src,
+        url: link ? link.href : location.href
+      });
     });
 
     if (!items.length) {
@@ -85,7 +109,7 @@
       });
     }
 
-    const json = JSON.stringify({ items: items.slice(0, 20) });
+    const json = JSON.stringify({ items: items.slice(0, 80) });
     const b64 = btoa(unescape(encodeURIComponent(json)));
     window.location.href = 'xianyutracker://import?data=' + encodeURIComponent(b64);
   }
@@ -93,7 +117,7 @@
   btn.addEventListener('click', () => {
     if (!expanded) {
       expanded = true;
-      btn.textContent = '🐟 Grab Orders';
+      btn.textContent = '🐟 Grab All';
       btn.style.fontSize = '16px';
       btn.style.transform = 'translateX(0px)';
       btn.style.padding = '16px 22px 16px 16px';

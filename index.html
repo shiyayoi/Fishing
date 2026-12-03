@@ -85,7 +85,9 @@
     .card {
       background: var(--paper); border: 1px solid var(--line); border-radius: 20px;
       padding: 12px; display: flex; gap: 12px; align-items: center; box-shadow: var(--shadow);
+      cursor: pointer; transition: transform 0.12s ease;
     }
+    .card:active { transform: scale(0.985); }
     .thumb-arch {
       width: 72px; height: 86px; border-radius: 14px 14px 24px 12px; background: var(--arch-bg);
       display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;
@@ -93,10 +95,10 @@
     .thumb-arch img { width: 58px; height: 74px; object-fit: cover; border-radius: 8px; }
     .card-body { flex: 1; min-width: 0; }
     .card-title { font-size: 14.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .card-meta { font-size: 12px; color: var(--mut); margin-top: 3px; }
+    .card-meta { font-size: 12px; color: var(--mut); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .card-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
     .price { font-size: 13.5px; font-weight: 800; color: var(--teal-soft); }
-    .badge { padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--teal-tint); color: var(--teal-soft); }
+    .badge { padding: 4px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--teal-tint); color: var(--teal-soft); }
 
     .fab {
       position: fixed; right: 16px; bottom: 82px; width: 52px; height: 52px; border-radius: 99px;
@@ -130,12 +132,17 @@
     }
     .modal-bg.hidden { display: none; }
     .modal {
-      width: 100%; max-width: 480px; background: var(--paper); border-radius: 26px 26px 0 0;
-      padding: 18px 16px 26px; max-height: 85vh; overflow-y: auto;
+      width: 100%; max-width: 520px; background: var(--paper); border-radius: 26px 26px 0 0;
+      padding: 18px 16px 26px; max-height: 88vh; overflow-y: auto;
     }
     .field { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--canvas); margin-top: 6px; font-size: 13.5px; }
+    .field-lbl { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--mut); margin-top: 12px; }
+    .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .chip { padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--canvas); font-size: 12px; font-weight: 700; color: var(--mut); }
+    .chip.active { background: var(--teal); color: #fff; border-color: var(--teal); }
     .primary-btn { width: 100%; padding: 12px; border-radius: 99px; background: var(--teal); color: #fff; font-weight: 800; font-size: 13.5px; margin-top: 12px; text-align: center; }
     .ghost-btn { width: 100%; padding: 11px; border-radius: 99px; border: 1.5px solid var(--teal); color: var(--teal-soft); font-weight: 800; font-size: 13px; margin-top: 8px; text-align: center; }
+    .danger-btn { width: 100%; padding: 11px; border-radius: 99px; border: 1.5px solid #DC2626; color: #DC2626; font-weight: 800; font-size: 13px; margin-top: 8px; text-align: center; }
     .toast {
       position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: #162423; color: #fff;
       padding: 8px 16px; border-radius: 99px; font-size: 12px; font-weight: 700; z-index: 60; white-space: nowrap;
@@ -161,6 +168,7 @@
     const STORAGE_KEY = "xianyu_tracker_v1";
     const DEFAULT_SCRIPT_URL = "https://raw.githubusercontent.com/shiyayoi/Fishing/main/xianyu-grabber.user.js";
     const XIANYU_ORDERS_URL = "https://www.goofish.com/bought";
+    const STATUS_TABS = ["Ordered", "Shipped", "In Warehouse", "Declared"];
 
     const loadState = () => {
       try {
@@ -175,7 +183,7 @@
         accent: "teal",
         scriptUrl: DEFAULT_SCRIPT_URL,
         items: [
-          { id: "xy1", title: "Sample Xianyu Order", seller: "Sample Seller", price: 128, status: "Ordered", tracking: "", cover: "", url: "" }
+          { id: "xy1", title: "Sample Xianyu Order", seller: "Sample Seller", price: 128, status: "Ordered", tracking: "", cover: "", url: "", notes: "" }
         ]
       };
     };
@@ -196,35 +204,113 @@
       document.documentElement.setAttribute("data-accent", state.accent);
     }
 
-    // Called by Android MainActivity when xianyutracker://import?data=... returns from Firefox
     window.importFromXianyu = function(payload) {
       try {
         const arr = Array.isArray(payload) ? payload : (payload.items || [payload]);
         let added = 0;
         arr.forEach((it) => {
           if (!it || !it.title) return;
-          const exists = state.items.some((x) => x.title === it.title && String(x.price) === String(it.price));
+          const exists = state.items.some((x) => x.title === it.title && String(x.price) === String(it.price) && (x.cover || "") === (it.cover || ""));
           if (!exists) {
             state.items.unshift({
               id: "xy_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
               title: it.title,
               seller: it.seller || "Xianyu",
               price: Number(it.price) || 0,
-              status: it.status || "Ordered",
+              status: STATUS_TABS.includes(it.status) ? it.status : "Ordered",
               tracking: it.tracking || "",
               cover: it.cover || "",
-              url: it.url || ""
+              url: it.url || "",
+              notes: it.notes || ""
             });
             added++;
           }
         });
         saveState();
         render();
-        toast(added ? `Imported ${added} Xianyu item(s)` : "Items already in tracker");
+        toast(added ? `Imported ${added} Xianyu item(s)` : "All items already in tracker");
       } catch (e) {
         toast("Import error");
       }
     };
+
+    function openItemModal(item) {
+      const mb = document.getElementById("modalBg");
+      const body = document.getElementById("modalBody");
+      const draw = () => {
+        body.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <strong style="font-size:17px;">Order Details</strong>
+            <button type="button" id="dClose" style="font-weight:800;font-size:18px;">✕</button>
+          </div>
+          <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px;">
+            <div class="thumb-arch">${item.cover ? `<img src="${item.cover}" alt="" />` : `<span style="font-size:26px;">🐟</span>`}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:15px;font-weight:800;line-height:1.3;">${item.title}</div>
+              <div style="font-size:12px;color:var(--mut);margin-top:3px;">${item.seller} · ¥${item.price} CNY</div>
+              ${item.url ? `<button type="button" class="chip" id="dOpenUrl" style="margin-top:6px;">Open on Xianyu ↗</button>` : ""}
+            </div>
+          </div>
+
+          <div class="field-lbl">Move to Tab</div>
+          <div class="chip-row">
+            ${STATUS_TABS.map((st) => `<button type="button" class="chip ${item.status === st ? "active" : ""}" data-move-tab="${st}">${st}</button>`).join("")}
+          </div>
+
+          <div class="field-lbl">Title</div>
+          <input class="field" id="dTitle" value="${item.title.replace(/"/g, "&quot;")}" />
+          <div style="display:flex;gap:8px;">
+            <div style="flex:1;">
+              <div class="field-lbl">Seller</div>
+              <input class="field" id="dSeller" value="${(item.seller || "").replace(/"/g, "&quot;")}" />
+            </div>
+            <div style="width:110px;">
+              <div class="field-lbl">Price (CNY)</div>
+              <input class="field" id="dPrice" type="number" value="${item.price || 0}" />
+            </div>
+          </div>
+          <div class="field-lbl">Tracking Number</div>
+          <input class="field" id="dTrack" value="${(item.tracking || "").replace(/"/g, "&quot;")}" placeholder="SF / ZTO / YTO tracking…" />
+          <div class="field-lbl">Notes</div>
+          <input class="field" id="dNotes" value="${(item.notes || "").replace(/"/g, "&quot;")}" placeholder="Notes…" />
+
+          <button type="button" class="primary-btn" id="dSave">Save Changes</button>
+          <button type="button" class="danger-btn" id="dDel">Remove Item</button>
+        `;
+        body.querySelector("#dClose").onclick = () => mb.classList.add("hidden");
+        const uBtn = body.querySelector("#dOpenUrl");
+        if (uBtn) uBtn.onclick = () => { window.location.href = "open-firefox://url?target=" + encodeURIComponent(item.url); };
+        body.querySelectorAll("[data-move-tab]").forEach((btn) => {
+          btn.onclick = () => {
+            item.status = btn.dataset.moveTab;
+            saveState();
+            render();
+            draw();
+            toast("Moved to " + item.status);
+          };
+        });
+        body.querySelector("#dSave").onclick = () => {
+          item.title = body.querySelector("#dTitle").value.trim() || item.title;
+          item.seller = body.querySelector("#dSeller").value.trim() || "Xianyu";
+          item.price = Number(body.querySelector("#dPrice").value) || 0;
+          item.tracking = body.querySelector("#dTrack").value.trim();
+          item.notes = body.querySelector("#dNotes").value.trim();
+          saveState();
+          mb.classList.add("hidden");
+          render();
+          toast("Saved changes");
+        };
+        body.querySelector("#dDel").onclick = () => {
+          state.items = state.items.filter((x) => x.id !== item.id);
+          saveState();
+          mb.classList.add("hidden");
+          render();
+          toast("Removed item");
+        };
+      };
+      draw();
+      mb.classList.remove("hidden");
+    }
 
     function openAddModal() {
       const mb = document.getElementById("modalBg");
@@ -234,19 +320,16 @@
           <strong style="font-size:17px;">Add from Xianyu</strong>
           <button type="button" id="mClose" style="font-weight:800;font-size:18px;">✕</button>
         </div>
-        <button type="button" class="primary-btn" id="openFirefoxBtn">Open Xianyu Purchase History in Firefox</button>
+        <button type="button" class="primary-btn" id="openFirefoxBtn">Open Xianyu 訂單 (Bought) in Firefox</button>
         <button type="button" class="ghost-btn" id="copyScriptLinkBtn">Copy Tampermonkey Install Link</button>
-        <div style="font-size:12px;font-weight:800;color:var(--mut);margin-top:16px;">OR ADD MANUALLY</div>
+        <div class="field-lbl" style="margin-top:16px;">Or Add Manually</div>
         <input class="field" id="mTitle" placeholder="Item title" />
         <div style="display:flex;gap:8px;">
           <input class="field" id="mSeller" placeholder="Seller" style="flex:1;" />
           <input class="field" id="mPrice" type="number" placeholder="CNY ¥" style="width:110px;" />
         </div>
         <select class="field" id="mStatus">
-          <option value="Ordered">Ordered</option>
-          <option value="Shipped">Shipped</option>
-          <option value="In Warehouse">In Warehouse</option>
-          <option value="Declared">Declared</option>
+          ${STATUS_TABS.map((s) => `<option value="${s}">${s}</option>`).join("")}
         </select>
         <button type="button" class="primary-btn" id="mSave">Save Item</button>
       `;
@@ -254,7 +337,6 @@
       body.querySelector("#mClose").onclick = () => mb.classList.add("hidden");
       body.querySelector("#openFirefoxBtn").onclick = () => {
         mb.classList.add("hidden");
-        // Android MainActivity intercepts open-firefox:// and launches Firefox directly
         window.location.href = "open-firefox://url?target=" + encodeURIComponent(XIANYU_ORDERS_URL);
       };
       body.querySelector("#copyScriptLinkBtn").onclick = async () => {
@@ -274,7 +356,7 @@
           seller: body.querySelector("#mSeller").value.trim() || "Xianyu",
           price: Number(body.querySelector("#mPrice").value) || 0,
           status: body.querySelector("#mStatus").value,
-          tracking: "", cover: "", url: ""
+          tracking: "", cover: "", url: "", notes: ""
         });
         saveState();
         mb.classList.add("hidden");
@@ -291,10 +373,10 @@
       addFab.style.display = state.nav === "settings" ? "none" : "flex";
 
       if (state.nav === "orders") {
-        const cats = ["All", "Ordered", "Shipped", "In Warehouse", "Declared"];
+        const cats = ["All", ...STATUS_TABS];
         const list = state.items.filter((i) =>
           (state.filter === "All" || i.status === state.filter) &&
-          (!state.q || i.title.toLowerCase().includes(state.q.toLowerCase()) || i.seller.toLowerCase().includes(state.q.toLowerCase()))
+          (!state.q || i.title.toLowerCase().includes(state.q.toLowerCase()) || i.seller.toLowerCase().includes(state.q.toLowerCase()) || (i.tracking || "").toLowerCase().includes(state.q.toLowerCase()))
         );
         app.innerHTML = `
           <div class="topbar">
@@ -324,12 +406,17 @@
         app.querySelector("#goXianyuTop").onclick = () => { window.location.href = "open-firefox://url?target=" + encodeURIComponent(XIANYU_ORDERS_URL); };
         app.querySelector("#qInp").oninput = (e) => { state.q = e.target.value; saveState(); render(); const el = document.getElementById("qInp"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); };
         app.querySelectorAll("[data-f]").forEach((b) => { b.onclick = () => { state.filter = b.dataset.f; render(); }; });
+        app.querySelectorAll(".card[data-id]").forEach((card) => {
+          card.onclick = () => {
+            const item = state.items.find((x) => x.id === card.dataset.id);
+            if (item) openItemModal(item);
+          };
+        });
         app.querySelectorAll("[data-cycle]").forEach((b) => {
           b.onclick = (ev) => {
             ev.stopPropagation();
             const item = state.items.find((x) => x.id === b.dataset.cycle);
-            const order = ["Ordered", "Shipped", "In Warehouse", "Declared"];
-            item.status = order[(order.indexOf(item.status) + 1) % order.length];
+            item.status = STATUS_TABS[(STATUS_TABS.indexOf(item.status) + 1) % STATUS_TABS.length];
             saveState(); render();
           };
         });
@@ -339,7 +426,7 @@
           <div class="topbar"><div class="top-row"><div class="top-title">Declare (${pending.length})</div></div></div>
           <div class="list">
             ${pending.length ? pending.map((i) => `
-              <div class="card">
+              <div class="card" data-id="${i.id}">
                 <div class="card-body">
                   <div class="card-title">${i.title}</div>
                   <div class="card-meta">¥${i.price} CNY · ${i.status}</div>
@@ -349,8 +436,15 @@
             `).join("") : `<div style="padding:24px;text-align:center;color:var(--mut);">No parcels waiting to be declared</div>`}
           </div>
         `;
+        app.querySelectorAll(".card[data-id]").forEach((card) => {
+          card.onclick = () => {
+            const item = state.items.find((x) => x.id === card.dataset.id);
+            if (item) openItemModal(item);
+          };
+        });
         app.querySelectorAll("[data-mark-decl]").forEach((b) => {
-          b.onclick = () => {
+          b.onclick = (ev) => {
+            ev.stopPropagation();
             const it = state.items.find((x) => x.id === b.dataset.markDecl);
             if (it) { it.status = "Declared"; saveState(); render(); toast("Marked Declared"); }
           };
