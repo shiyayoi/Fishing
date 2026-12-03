@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Xianyu Tracker Grabber (Left Edge Peek)
 // @namespace    https://github.com/shiyayoi/Fishing
-// @version      1.0
-// @description  Collapsible left-edge button on Xianyu to grab order data and send it back to Xianyu Tracker APK
+// @version      1.1
+// @description  Bigger collapsible left-edge button on Xianyu to grab order data and send it back to Xianyu Tracker APK
 // @match        *://*.goofish.com/*
 // @match        *://goofish.com/*
 // @match        *://*.taobao.com/*
@@ -23,27 +23,30 @@
   Object.assign(btn.style, {
     position: 'fixed',
     left: '0px',
-    top: '44%',
+    top: '42%',
     zIndex: '2147483647',
     background: '#38A39F',
     color: '#FFFFFF',
-    border: '0',
+    border: '2px solid rgba(255,255,255,0.85)',
+    borderLeft: '0',
     borderRadius: '0 999px 999px 0',
-    padding: '10px 12px 10px 8px',
-    fontSize: '13px',
+    padding: '16px 20px 16px 14px',
+    fontSize: '22px',
+    lineHeight: '1',
     fontWeight: '800',
     fontFamily: 'system-ui, sans-serif',
-    boxShadow: '0 4px 14px rgba(0,0,0,0.28)',
-    transform: 'translateX(-14px)',
-    transition: 'transform 0.2s ease, padding 0.2s ease',
+    boxShadow: '0 6px 20px rgba(0,0,0,0.32)',
+    transform: 'translateX(-8px)',
+    transition: 'transform 0.2s ease, padding 0.2s ease, font-size 0.2s ease',
     cursor: 'pointer'
   });
 
   function collapse() {
     expanded = false;
     btn.textContent = '🐟';
-    btn.style.transform = 'translateX(-14px)';
-    btn.style.padding = '10px 12px 10px 8px';
+    btn.style.fontSize = '22px';
+    btn.style.transform = 'translateX(-8px)';
+    btn.style.padding = '16px 20px 16px 14px';
   }
 
   function grabAndSend() {
@@ -63,7 +66,7 @@
           title: title.slice(0, 80),
           price: Number(priceMatch[1]) || 0,
           seller: 'Xianyu',
-          status: /已发货|待收货|Shipped/i.test(txt) ? 'Shipped' : 'Ordered',
+          status: /已发货|待收货|已發貨|待收貨|Shipped/i.test(txt) ? 'Shipped' : 'Ordered',
           cover: img ? img.src : '',
           url: link ? link.href : location.href
         });
@@ -90,9 +93,10 @@
   btn.addEventListener('click', () => {
     if (!expanded) {
       expanded = true;
-      btn.textContent = '🐟 Grab to App';
+      btn.textContent = '🐟 Grab Orders';
+      btn.style.fontSize = '16px';
       btn.style.transform = 'translateX(0px)';
-      btn.style.padding = '10px 14px 10px 12px';
+      btn.style.padding = '16px 22px 16px 16px';
       clearTimeout(timer);
       timer = setTimeout(collapse, 5000);
     } else {
