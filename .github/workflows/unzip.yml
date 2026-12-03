@@ -1,0 +1,39 @@
+name: Unzip Deploy Archive
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract xianyu-tracker-deploy.zip
+        run: |
+          if [ ! -f xianyu-tracker-deploy.zip ]; then
+            exit 0
+          fi
+          mkdir -p _tmp_unzip
+          unzip -o xianyu-tracker-deploy.zip -d _tmp_unzip
+          rm -rf _tmp_unzip/__MACOSX
+          find _tmp_unzip -name ".DS_Store" -delete
+          ITEMS=$(ls -A _tmp_unzip | wc -l)
+          FIRST=$(ls -A _tmp_unzip | head -n 1)
+          if [ "$ITEMS" -eq 1 ] && [ -d "_tmp_unzip/$FIRST" ]; then
+            cp -a "_tmp_unzip/$FIRST/." .
+          else
+            cp -a _tmp_unzip/. .
+          fi
+          if [ -d .github/workflows ]; then
+            find .github/workflows -type f ! -name "unzip.yml" -exec sh -c 'mkdir -p _extracted_workflows && mv "$1" _extracted_workflows/' _ {} \;
+          fi
+          rm -rf _tmp_unzip xianyu-tracker-deploy.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Extract xianyu-tracker-deploy.zip"
+          git push
